@@ -17,8 +17,8 @@ import unicodedata
 
 from bs4 import Tag
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 ENLACE_DOC = re.compile(r"/show/(\d+)")
@@ -66,7 +66,7 @@ class Aubasa(Fuente):
         for el in elementos:
             if el.name == "table":
                 candidata = self._leer_tabla(el)
-                if es_de_obra_o_arquitectura(candidata.objeto, organismo=self.nombre):
+                if es_candidato_para_ia(candidata.objeto, organismo=self.nombre):
                     actual = candidata
                     resultados.append(actual)
                 else:
@@ -110,5 +110,6 @@ class Aubasa(Fuente):
             numero=numero,
             link=self.url,
             extra=extra,
+            texto_original=f"AUBASA | {numero} | Objeto: {campos.get('objeto', '')} | Presupuesto: {campos.get('presupuesto_oficial', '')} | Apertura: {campos.get('apertura', '')}",
             **campos,
         )

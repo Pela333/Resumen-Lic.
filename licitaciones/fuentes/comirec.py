@@ -13,8 +13,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import NO_INFORMADO, Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -82,9 +82,9 @@ class Comirec(Fuente):
                 continue
 
             m_obj = re.search(r"objeto[:\s]+(.*?)(?:Número|\.Número|Tipo|Estado|Comitente|\n\n|$)", bloque, re.IGNORECASE | re.DOTALL)
-            if m_obj and not es_de_obra_o_arquitectura(m_obj.group(1), organismo=self.nombre):
-                continue
             objeto = re.sub(r"\s+", " ", m_obj.group(1)).strip() if m_obj else ""
+            if not es_candidato_para_ia(objeto, organismo=self.nombre, texto_completo=bloque, es_portal_obra=True):
+                continue
 
             m_exp = re.search(r"expediente[:\s]+([A-Z0-9\-]+)", bloque, re.IGNORECASE)
             expediente = m_exp.group(1).strip() if m_exp else ""
@@ -115,6 +115,9 @@ class Comirec(Fuente):
                     link=self.url,
                     presupuesto_oficial=presupuesto,
                     apertura=fecha_str,
+                    texto_original=bloque[:3500],
+                    es_fuente_exclusiva_obra=True,
+                    codigo_proceso=pbac_proc or expediente,
                 )
             )
 

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ class Senado(Fuente):
             if f_dt < hoy:
                 continue
 
-            if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+            if not es_candidato_para_ia(objeto, organismo=self.nombre):
                 continue
 
             m_exp = re.search(r"([A-Z0-9\-]+/\d{4})", exp_raw)

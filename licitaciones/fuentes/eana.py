@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ class Eana(Fuente):
                 if f_dt < hoy:
                     continue
 
-                if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+                if not es_candidato_para_ia(objeto, organismo=self.nombre, texto_completo=txt):
                     continue
 
                 a_tag = row.find("a", href=True)
@@ -94,6 +94,7 @@ class Eana(Fuente):
                         link=link,
                         presupuesto_oficial=NO_INFORMADO,
                         apertura=ap_str,
+                        texto_original=txt[:2500],
                     )
                 )
 

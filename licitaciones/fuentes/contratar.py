@@ -11,7 +11,7 @@ import logging
 from bs4 import BeautifulSoup
 
 from ..modelo import Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura, fecha_hoy_arg, parsear_fecha_apertura, resolver_link_pliego
+from .aspnet_comun import es_candidato_para_ia, fecha_hoy_arg, parsear_fecha_apertura, resolver_link_pliego
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ class Contratar(Fuente):
 
             organismo = f"CONTRAT.AR - {unidad}" if unidad else self.nombre
 
-            if not es_de_obra_o_arquitectura(objeto, organismo=organismo):
+            if not es_candidato_para_ia(objeto, organismo=organismo, es_portal_obra=True):
                 continue
 
             resultados.append(
@@ -102,6 +102,9 @@ class Contratar(Fuente):
                     link=link,
                     apertura=fecha_str,
                     extra={"Tipo de Proceso": tipo, "Estado": estado},
+                    texto_original=f"CONTRAT.AR | {organismo} | {numero} | {tipo} | Apertura: {fecha_str} | Objeto: {objeto}",
+                    es_fuente_exclusiva_obra=True,
+                    codigo_proceso=numero,
                 )
             )
 

@@ -12,7 +12,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ class Absa(Fuente):
             descripcion = str(item.get("descripcion") or "").strip()
             texto_completo = f"{titulo} {descripcion}".strip()
 
-            if not es_de_obra_o_arquitectura(texto_completo, organismo=self.nombre):
+            if not es_candidato_para_ia(texto_completo, organismo=self.nombre):
                 continue
 
             id_lic = str(item.get("idlicitacion") or "")
@@ -113,6 +113,7 @@ class Absa(Fuente):
                     presupuesto_oficial=presupuesto,
                     recepcion_ofertas=rec_str,
                     apertura=ap_str,
+                    texto_original=f"ABSA | {numero} | {texto_completo} | Presupuesto: {presupuesto} | Apertura: {ap_str}",
                 )
             )
 

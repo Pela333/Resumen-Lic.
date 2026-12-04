@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura, parsear_fecha_apertura
+from .aspnet_comun import es_candidato_para_ia, parsear_fecha_apertura
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ class SistemasGba(Fuente):
                 continue
 
             org_label = f"GBA - {organismo}" if organismo else self.nombre
-            if not es_de_obra_o_arquitectura(objeto, organismo=org_label):
+            if not es_candidato_para_ia(objeto, organismo=org_label):
                 continue
 
             numero = f"{tipo_proc} {nro_proc}/{anio_proc} (Exp. {expediente})"
@@ -94,6 +94,8 @@ class SistemasGba(Fuente):
                     presupuesto_oficial=NO_INFORMADO,
                     recepcion_ofertas=recepcion if recepcion else NO_INFORMADO,
                     apertura=apertura,
+                    texto_original=f"Sistemas GBA | {org_label} | {numero} | Recepción: {recepcion} | Apertura: {apertura} | Objeto: {objeto}",
+                    codigo_proceso=expediente,
                 )
             )
 

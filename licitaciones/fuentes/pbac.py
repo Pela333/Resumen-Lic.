@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 
 from ..modelo import Licitacion
 from .aspnet_comun import (
-    es_de_obra_o_arquitectura,
+    es_candidato_para_ia,
     fecha_hoy_arg,
     parsear_fecha_apertura,
     resolver_link_pliego,
@@ -81,8 +81,8 @@ class Pbac(Fuente):
 
                 organismo = f"PBA - {unidad}" if unidad else self.nombre
 
-                # En portal generalista provincial, se filtran las licitaciones pertinentes de obra/infraestructura
-                if not es_de_obra_o_arquitectura(objeto, organismo=organismo):
+                # Pre-filtro amplio antes de resolver enlace; el filtrado fino lo hace IA
+                if not es_candidato_para_ia(objeto, organismo=organismo):
                     continue
 
                 vistos.add(numero)
@@ -105,6 +105,8 @@ class Pbac(Fuente):
                         link=link,
                         apertura=fecha_str,
                         extra={"Tipo de Proceso": tipo, "Estado": estado},
+                        texto_original=f"PBAC | {organismo} | {numero} | {tipo} | Apertura: {fecha_str} | Objeto: {objeto}",
+                        codigo_proceso=numero,
                     )
                 )
 

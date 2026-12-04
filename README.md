@@ -30,14 +30,12 @@ Corrida real (envía el mail si `.env` está completo):
 
 ## Cómo funciona
 
-1. **Recolectar**: cada organismo tiene su propio archivo en `licitaciones/fuentes/`.
-   Si uno falla, los demás siguen.
-2. **Recordar**: `datos/licitaciones.db` guarda lo ya visto y lo ya enviado.
-   Se envía todo lo que todavía no se mandó, así un día con fallas no pierde nada.
-3. **Armar el resumen**: HTML para el cuerpo del mail y PDF adjunto.
-4. **Enviar**: por Gmail. Solo si el envío sale bien se marcan las licitaciones como enviadas.
-5. **Avisar fallas**: cada mail incluye el estado de cada fuente. Si una falla, o muestra 0
-   licitaciones varias veces seguidas, el mail lo dice en rojo.
+1. **Recolectar + Pre-filtro de higiene**: cada organismo tiene su colector en `licitaciones/fuentes/`.
+   Descartan únicamente circulares, prórrogas, adjudicaciones y mercadería diaria obvia, preservando el texto completo del aviso.
+2. **Clasificar y extraer con IA (`analizador_ia.py`)**: Google Gemini (`gemini-2.5-flash`, con respaldo `gemini-2.5-flash-lite` y caché en SQLite) evalúa el aviso completo según `PREGUNTAS.md` y devuelve JSON estructurado con organismo, objeto limpio, código de proceso, presupuesto oficial real (sin confundirlo con el valor del pliego) y apertura.
+3. **Identidad canónica (`identidad.py` + `datos/licitaciones.db`)**: indexa códigos de proceso, expedientes y huellas de obra para eliminar cualquier repetición entre ediciones de boletines o portales distintos.
+4. **Armar el resumen y enviar**: HTML para el cuerpo del mail y PDF adjunto por Gmail. Solo si el envío sale bien se marcan las licitaciones como enviadas.
+5. **Auditoría histórica**: `.\.venv\Scripts\python.exe -m licitaciones --auditar-historico 60` evalúa las últimas N enviadas sin modificar la base real.
 
 ## Fuentes
 

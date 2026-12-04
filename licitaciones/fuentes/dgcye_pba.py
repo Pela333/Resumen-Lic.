@@ -19,7 +19,7 @@ from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura, parsear_fecha_apertura
+from .aspnet_comun import es_candidato_para_ia, parsear_fecha_apertura
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -106,7 +106,7 @@ class DgcyePba(Fuente):
             partes_obj = [p for p in (caratula, escuela, distrito) if p]
             objeto = " - ".join(partes_obj) if partes_obj else texto_fila[:200]
             organismo_dgcye = f"{self.nombre} ({distrito})" if distrito else self.nombre
-            if not es_de_obra_o_arquitectura(objeto, organismo=organismo_dgcye):
+            if not es_candidato_para_ia(objeto, organismo=organismo_dgcye, texto_completo=texto_fila, es_portal_obra=True):
                 continue
 
             numero = procedimiento or expediente or f"DGCYE-{len(resultados) + 1}"
@@ -131,6 +131,9 @@ class DgcyePba(Fuente):
                     link=link_doc,
                     presupuesto_oficial=monto if monto else NO_INFORMADO,
                     apertura=apertura_raw,
+                    texto_original=texto_fila[:2500],
+                    es_fuente_exclusiva_obra=True,
+                    codigo_proceso=procedimiento or expediente,
                 )
             )
 

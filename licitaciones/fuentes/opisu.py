@@ -13,8 +13,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -92,7 +92,8 @@ class Opisu(Fuente):
                 id_fuente = expediente if expediente else numero
 
                 organismo = f"OPISU ({etiqueta_rubro}) - {municipio}" if municipio else f"OPISU ({etiqueta_rubro})"
-                if not es_de_obra_o_arquitectura(objeto, organismo=organismo):
+                es_obras = etiqueta_rubro == "Obras"
+                if not es_candidato_para_ia(objeto, organismo=organismo, es_portal_obra=es_obras):
                     continue
 
                 resultados.append(
@@ -105,6 +106,9 @@ class Opisu(Fuente):
                         link=link,
                         apertura=fecha_str,
                         extra={"Estado": estado, "Municipio": municipio, "Comitente": comitente},
+                        texto_original=f"OPISU {etiqueta_rubro} | {municipio} | {numero} | {objeto} | Apertura: {fecha_str}",
+                        es_fuente_exclusiva_obra=es_obras,
+                        codigo_proceso=proc or expediente,
                     )
                 )
 

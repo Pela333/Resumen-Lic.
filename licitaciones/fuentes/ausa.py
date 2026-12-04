@@ -14,8 +14,8 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import NO_INFORMADO, Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 log = logging.getLogger("licitaciones.ausa")
@@ -70,7 +70,7 @@ class Ausa(Fuente):
                         continue
 
                 objeto = (d.get("descripcion") or "").strip()
-                if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+                if not es_candidato_para_ia(objeto, organismo=self.nombre, es_portal_obra=True):
                     continue
 
                 resultados.append(self._mapear(d, tipo_nombre))
@@ -119,4 +119,6 @@ class Ausa(Fuente):
             valor_pliego="Sin cargo (Pliego digital)",
             lugar_consulta="Mesa de entradas AUSA / SharePoint",
             extra=extra,
+            texto_original=f"AUSA | {numero} | Apertura: {apertura_str} | Presupuesto: {presupuesto_str} | Objeto: {objeto}",
+            es_fuente_exclusiva_obra=True,
         )

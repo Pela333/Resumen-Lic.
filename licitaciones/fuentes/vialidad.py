@@ -13,8 +13,8 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import NO_INFORMADO, Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 log = logging.getLogger("licitaciones.vialidad")
@@ -61,7 +61,7 @@ class VialidadPba(Fuente):
             if not es_activa:
                 continue
 
-            if not es_de_obra_o_arquitectura(desc, organismo=self.nombre):
+            if not es_candidato_para_ia(desc, organismo=self.nombre, es_portal_obra=True):
                 continue
             resultados.append(self._mapear_licitacion(d))
 
@@ -138,4 +138,6 @@ class VialidadPba(Fuente):
             valor_pliego="Sin cargo (Pliego digital)",
             lugar_consulta=lugar_cons,
             extra=extra,
+            texto_original=f"Vialidad PBA | {numero_fmt} | Apertura: {apertura_str} | Presupuesto: {presupuesto_str} | Objeto: {d.get('descripcion', '').strip()}",
+            es_fuente_exclusiva_obra=True,
         )

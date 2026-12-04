@@ -1,22 +1,27 @@
 """Fuente: Boletín Oficial de la Ciudad Autónoma de Buenos Aires (BOCBA).
 
 Consume la API REST oficial del Boletín Oficial de CABA (obtenerBoletin/0/true),
-filtra los llamados a Licitación de Obra Pública y Licitación Pública de infraestructura,
-y extrae del PDF oficial (vía zlib de librería estándar) la fecha de apertura,
-presupuesto oficial, valor del pliego y expediente.
+descarta circulares/prórrogas/adjudicaciones, extrae el PDF oficial con pypdf
+y entrega el texto íntegro al analizador IA para clasificar y extraer campos exactos.
 URL Oficial: https://boletinoficial.buenosaires.gob.ar/
 """
 
 from __future__ import annotations
 
+import io
 import logging
 import re
 import zlib
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from pypdf import PdfReader
+
+from ..filtro import extraer_montos_etiquetados
+from ..identidad import _RX_EXP_GDE, _RX_PROCESO
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura, parsear_fecha_apertura
+from ..prefiltro import es_candidato_para_ia, es_circular_o_no_llamado
+from .aspnet_comun import parsear_fecha_apertura
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -26,7 +31,14 @@ API_BOCBA = "https://api-restboletinoficial.buenosaires.gob.ar/obtenerBoletin/0/
 
 
 def _extraer_texto_pdf_bocba(pdf_bytes: bytes) -> str:
-    """Extrae el texto legible de un PDF FlateDecode del BOCBA sin librerías externas."""
+    """Extrae el texto legible de un PDF del BOCBA usando pypdf y fallback zlib."""
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        texto = "\n".join((p.extract_text() or "") for p in reader.pages).strip()
+        if len(texto) >= 40:
+            return texto
+    except Exception:
+        pass
 
     def _oct(match: re.Match) -> str:
         try:
@@ -112,14 +124,12 @@ class BoletinOficialCaba(Fuente):
                         if not id_norma or id_norma in vistos:
                             continue
 
-                        if any(
-                            x in nombre_norma.lower()
-                            for x in ("adjudicaci", "preadjudicaci", "acta de apertura", "desiert", "fracasad", "deja sin efecto")
-                        ):
+                        if es_circular_o_no_llamado(f"{nombre_norma} {sumario[:180]}"):
                             continue
 
                         organismo_bocba = f"BOCBA - {reparticion}"
-                        if not es_de_obra_o_arquitectura(f"{nombre_norma} {sumario}", organismo=organismo_bocba):
+                        texto_previo = f"{nombre_norma} {sumario}"
+                        if not es_candidato_para_ia(texto_previo, organismo=organismo_bocba, texto_completo=sumario):
                             continue
 
                         vistos.add(id_norma)
@@ -128,19 +138,18 @@ class BoletinOficialCaba(Fuente):
                         apertura_str = NO_INFORMADO
                         valor_pliego = NO_INFORMADO
                         expediente = ""
+                        texto_pdf = ""
 
                         if url_norma:
                             try:
                                 r_pdf = sesion.get(url_norma, timeout=10, verify=False)
                                 if r_pdf.status_code == 200 and r_pdf.content.startswith(b"%PDF"):
                                     texto_pdf = _extraer_texto_pdf_bocba(r_pdf.content)
-                                    m_pres = re.search(
-                                        r"Presupuesto\s*Oficial:\s*(\$\s*[\d.,]+|[A-Za-z]+\s+[\d.,]+)",
-                                        texto_pdf,
-                                        re.IGNORECASE,
-                                    )
-                                    if m_pres:
-                                        presupuesto = m_pres.group(1).strip().rstrip(".")
+                                    if es_circular_o_no_llamado("\n".join(texto_pdf.splitlines()[:4])):
+                                        continue
+
+                                    montos = extraer_montos_etiquetados(texto_pdf)
+                                    presupuesto = montos.get("presupuesto", NO_INFORMADO)
 
                                     m_ap = re.search(
                                         r"Fecha(?:\s*y\s*Hora)?\s*de\s*Apertura(?:\s*de\s*Ofertas)?:\s*([^\n.]+)",
@@ -153,8 +162,9 @@ class BoletinOficialCaba(Fuente):
                                     m_pliego = re.search(
                                         r"Valor\s*del\s*Pliego:\s*([^\n.]+)", texto_pdf, re.IGNORECASE
                                     )
-                                    if m_pliego:
-                                        valor_pliego = re.sub(r"\s+", " ", m_pliego.group(1)).strip()
+                                    valor_pliego = montos.get("pliego") or (
+                                        re.sub(r"\s+", " ", m_pliego.group(1)).strip() if m_pliego else NO_INFORMADO
+                                    )
 
                                     m_exp = re.search(
                                         r"Expediente(?:\s*Electrónico)?:\s*(EX-[\d\w\-\s]+?)(?:\s{2,}|\n|\.|Llámase|$)",
@@ -171,7 +181,23 @@ class BoletinOficialCaba(Fuente):
                             if f_dt and f_dt < hoy:
                                 continue
 
+                        texto_completo = f"{nombre_norma} {sumario} {texto_pdf}"
+                        codigo_proc = ""
+                        m_proc = _RX_PROCESO.search(texto_completo)
+                        if m_proc:
+                            codigo_proc = m_proc.group(1)
+                        elif expediente:
+                            codigo_proc = expediente
+                        else:
+                            m_ex = _RX_EXP_GDE.search(texto_completo)
+                            if m_ex:
+                                codigo_proc = m_ex.group(0)
+
                         numero = f"{nombre_norma} ({expediente})" if expediente else nombre_norma
+                        texto_original = (
+                            f"REPARTICIÓN: {reparticion}\nNORMA: {nombre_norma}\nSUMARIO: {sumario}\nPDF:\n{texto_pdf[:3200]}"
+                        )
+
                         resultados.append(
                             Licitacion(
                                 fuente=self.clave,
@@ -183,6 +209,8 @@ class BoletinOficialCaba(Fuente):
                                 presupuesto_oficial=presupuesto,
                                 apertura=apertura_str,
                                 valor_pliego=valor_pliego,
+                                texto_original=texto_original,
+                                codigo_proceso=codigo_proc,
                             )
                         )
 

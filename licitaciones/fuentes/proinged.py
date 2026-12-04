@@ -12,7 +12,7 @@ import re
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ class Proinged(Fuente):
             m_obj = re.search(r'["“](.*?)["”]', titulo)
             objeto = m_obj.group(1).strip() if m_obj else titulo
 
-            if not es_de_obra_o_arquitectura(f"{titulo} {objeto}", organismo=self.nombre):
+            if not es_candidato_para_ia(f"{titulo} {objeto}", organismo=self.nombre, texto_completo=txt_parent):
                 continue
 
             # Buscar enlace a pre-pliego o circular si existe
@@ -81,6 +81,7 @@ class Proinged(Fuente):
                     presupuesto_oficial=NO_INFORMADO,
                     apertura="Pliego Vigente",
                     extra={"Estado": "Vigente"},
+                    texto_original=txt_parent[:2500],
                 )
             )
 

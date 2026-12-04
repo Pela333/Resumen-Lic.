@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ class PuertoLaPlata(Fuente):
                 except ValueError:
                     pass
 
-            if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+            if not es_candidato_para_ia(objeto, organismo=self.nombre, texto_completo=texto):
                 continue
 
             extra = {}
@@ -97,6 +97,8 @@ class PuertoLaPlata(Fuente):
                     presupuesto_oficial=presupuesto,
                     apertura=apertura,
                     extra=extra,
+                    texto_original=texto[:2500],
+                    codigo_proceso=numero,
                 )
             )
         if tarjetas:
@@ -115,7 +117,7 @@ class PuertoLaPlata(Fuente):
                 numero = tds[0]
                 a_tag = tr.find("a", href=True)
                 link = a_tag["href"] if a_tag else self.url
-                if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+                if not es_candidato_para_ia(objeto, organismo=self.nombre):
                     continue
                 resultados.append(
                     Licitacion(

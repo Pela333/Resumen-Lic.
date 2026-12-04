@@ -3,7 +3,7 @@
 Descarga y procesa directamente el PDF oficial diario de la Sección Oficial
 (donde se publican todas las licitaciones provinciales y de los 135 municipios bonaerenses),
 localizando mediante el sumario el rango exacto de páginas de 'LICITACIONES'
-para indexar cada llamado individual con su comitente, presupuesto, fecha de apertura y enlace a la página exacta.
+para indexar cada llamado individual con su edicto completo para análisis estructurado.
 URL Oficial: https://boletinoficial.gba.gob.ar/
 """
 
@@ -20,8 +20,10 @@ import urllib3
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
-from ..filtro import es_de_obra_o_arquitectura, extraer_montos_etiquetados
+from ..filtro import extraer_montos_etiquetados
+from ..identidad import _RX_EXP_GDE, _RX_PROCESO
 from ..modelo import NO_INFORMADO, Licitacion
+from ..prefiltro import es_candidato_para_ia, es_circular_o_no_llamado
 from .aspnet_comun import parsear_fecha_apertura
 from .base import EstructuraCambiada, Fuente, registrar
 
@@ -29,6 +31,12 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 _log = logging.getLogger(__name__)
 TZ_ARG = ZoneInfo("America/Argentina/Buenos_Aires")
+
+_RX_VIGENCIA_BOPBA = re.compile(
+    r"^(?:ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)\.?\s+\d{1,2}"
+    r"(?:\s+v\.?\s*(?:ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)\.?\s*\d{1,2})?$",
+    re.IGNORECASE,
+)
 
 
 @registrar
@@ -39,13 +47,12 @@ class BoletinOficialPba(Fuente):
 
     def recolectar(self) -> list[Licitacion]:
         hoy = datetime.now(TZ_ARG).date()
-        sesion = requests.Session()
-        sesion.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+        sesion = self.web.sesion
 
         # 1. Obtener lista de ediciones recientes desde /ediciones-anteriores y la portada
         ediciones: list[dict] = []
         try:
-            r_ant = sesion.get("https://boletinoficial.gba.gob.ar/ediciones-anteriores", verify=False, timeout=15)
+            r_ant = sesion.get("https://boletinoficial.gba.gob.ar/ediciones-anteriores", verify=False, timeout=(10, 30))
             if r_ant.status_code == 200:
                 soup = BeautifulSoup(r_ant.text, "html.parser")
                 for p in soup.find_all("div", class_="panel panel-default"):
@@ -84,10 +91,9 @@ class BoletinOficialPba(Fuente):
         except Exception as exc:
             _log.warning("No se pudo consultar /ediciones-anteriores: %s", exc)
 
-        # Si no hubo ediciones en anteriores, probar portada
         if not ediciones:
             try:
-                r_home = sesion.get("https://boletinoficial.gba.gob.ar/", verify=False, timeout=15)
+                r_home = sesion.get("https://boletinoficial.gba.gob.ar/", verify=False, timeout=(10, 30))
                 soup = BeautifulSoup(r_home.text, "html.parser")
                 for a in soup.find_all("a", href=lambda h: h and "/secciones/" in h and "/ver" in h):
                     if "OFICIAL" in a.get_text().upper():
@@ -105,7 +111,6 @@ class BoletinOficialPba(Fuente):
         if not ediciones:
             raise EstructuraCambiada("No se encontraron enlaces a la Sección Oficial del Boletín Oficial PBA")
 
-        # Filtrar hasta 3 ediciones recientes (no mayores a 5 días)
         limite_fecha = hoy - timedelta(days=5)
         ediciones_filtradas = [e for e in ediciones if e["fecha"] >= limite_fecha][:3]
         if not ediciones_filtradas:
@@ -117,7 +122,7 @@ class BoletinOficialPba(Fuente):
         for ed in ediciones_filtradas:
             url_pdf = ed["url"]
             try:
-                resp = sesion.get(url_pdf, verify=False, timeout=30)
+                resp = sesion.get(url_pdf, verify=False, timeout=(10, 45))
                 if resp.status_code != 200 or len(resp.content) < 5000:
                     continue
                 reader = PdfReader(io.BytesIO(resp.content))
@@ -181,9 +186,11 @@ class BoletinOficialPba(Fuente):
                         break
                 return actual
 
-            # 4. Encontrar llamados a licitación
+            # 4. Encontrar llamados a licitación (absorbiendo línea inmediata de Proceso/Expediente si la hay)
             patron_lic = re.compile(
-                r"(^[ \t]*(?:Licitaci[óo]n\s+(?:P[úu]blica|Privada|Internacional|Nacional|Abreviada)|LPI\b|Proceso\s+de\s+Compra|Proceso\s+PBAC|Proceso\s+N[°ºo])[^\n]*)",
+                r"(^[ \t]*(?:Licitaci[óo]n\s+(?:P[úu]blica|Privada|Internacional|Nacional|Abreviada)|LPI\b|"
+                r"Proceso\s+de\s+Compra|Proceso\s+PBAC|Proceso\s+N[°ºo])[^\n]*"
+                r"(?:\r?\n[ \t]*(?:Proceso\s+(?:de\s+Compra|PBAC|N[°ºo])|Expediente)[^\n]*)?)",
                 re.MULTILINE | re.IGNORECASE,
             )
             matches = list(patron_lic.finditer(combined_text))
@@ -194,34 +201,40 @@ class BoletinOficialPba(Fuente):
             ultimo_organismo = "Provincia de Buenos Aires"
 
             for i, m in enumerate(matches):
-                lic_titulo = m.group(1).strip()
+                lic_titulo = re.sub(r"\s+", " ", m.group(1)).strip()
                 pos_lic = m.start()
                 pos_lic_end = m.end()
                 num_pagina = _obtener_pagina(pos_lic)
 
                 prev_end = matches[i - 1].end() if i > 0 else 0
                 between_text = combined_text[prev_end:pos_lic].strip()
-
                 lines = [l.strip() for l in between_text.split("\n") if l.strip()]
 
                 idx_org = len(lines)
                 for idx in range(len(lines) - 1, -1, -1):
                     l = lines[idx]
-                    if re.match(
-                        r"^(?:[a-z]{3}\.?\s+\d+\s+v\.\s+[a-z]{3}\.?\s+\d+|DISPO|RESO|EX-|Decreto|Expediente|Expte|Nota)\b",
+                    if _RX_VIGENCIA_BOPBA.match(l) or re.match(
+                        r"^(?:DISPO|RESO|EX-|Decreto|Expediente|Expte|Nota)\b",
                         l,
                         re.IGNORECASE,
                     ):
                         break
                     if re.match(
-                        r"^(?:MUNICIPALIDAD|MINISTERIO|SECRETAR[IÍ]A|DIRECCI[OÓ]N|PROCURACI[OÓ]N|SUPREMA|CAJA|AUTOPISTAS|AUTORIDAD|INSTITUTO|BANCO|HOSPITAL|HIGA|HIA|HZA|HMA|DEFENSOR[IÍ]A)\b",
+                        r"^(?:MUNICIPALIDAD|MINISTERIO|SECRETAR[IÍ]A|SUBSECRETAR[IÍ]A|DIRECCI[OÓ]N|PROCURACI[OÓ]N|"
+                        r"SUPREMA|CAJA|AUTOPISTAS|AUTORIDAD|INSTITUTO|BANCO|HOSPITAL|HIGA|HIE|HIA|HZA|HMA|"
+                        r"DEFENSOR[IÍ]A|CONSORCIO|ENTE|UNIVERSIDAD|COMIT[ÉE]|OPISU|MERCADO)\b",
                         l,
                         re.IGNORECASE,
                     ):
                         idx_org = idx
                         continue
-                    if l.isupper() and 4 <= len(l) <= 35 and not any(
-                        k in l for k in ["PÁGINA", "SECCIÓN", "BOLETÍN", "PLATA", "PROVINCIA", "DÍAS"]
+                    if (
+                        l.isupper()
+                        and 4 <= len(l) <= 110
+                        and not any(
+                            k in l
+                            for k in ("PÁGINA", "SECCIÓN", "BOLETÍN", "LICITACIONES", "POR ", "DÍAS")
+                        )
                     ):
                         idx_org = idx
                         continue
@@ -247,35 +260,31 @@ class BoletinOficialPba(Fuente):
                 raw_following = combined_text[t["pos_lic_end"] : next_m_start]
                 if i + 1 < len(tenders_data):
                     next_first_org_line = tenders_data[i + 1]["organismo"].split(" - ")[0]
-                    if "\n" + next_first_org_line in raw_following:
+                    if next_first_org_line and ("\n" + next_first_org_line) in raw_following:
                         t["cuerpo"] = raw_following.split("\n" + next_first_org_line)[0].strip()
                     else:
                         t["cuerpo"] = raw_following.strip()
                 else:
                     t["cuerpo"] = raw_following.strip()
 
-            # 5. Filtrar y construir objetos Licitacion
+            # 5. Pre-filtrar y construir objetos Licitacion con texto íntegro para la IA
             for t in tenders_data:
                 org = t["organismo"]
                 lic_titulo = t["lic_titulo"]
                 cuerpo = t["cuerpo"]
                 num_pag = t["num_pagina"]
 
-                # Exclusión explícita de salud (solicitada expresamente por el usuario)
-                if re.search(r"\b(?:ministerio\s+de\s+salud|hospital\b|higa\b|hiea\b|hza\b|hma\b)", org, re.IGNORECASE):
+                primeras = "\n".join([lic_titulo] + cuerpo.splitlines()[:3])
+                if es_circular_o_no_llamado(primeras):
                     continue
 
                 texto_evaluar = f"{org}\n{lic_titulo}\n{cuerpo}"
-
-                if not es_de_obra_o_arquitectura(texto_evaluar, organismo=org):
+                if not es_candidato_para_ia(lic_titulo + "\n" + cuerpo[:400], organismo=org, texto_completo=cuerpo):
                     continue
 
-                # Presupuesto oficial: cada importe se asigna a su propia etiqueta
-                # (así no se confunde el 'Valor del pliego' con el presupuesto)
                 montos = extraer_montos_etiquetados(cuerpo)
                 presupuesto = montos.get("presupuesto", NO_INFORMADO)
                 if presupuesto == NO_INFORMADO:
-                    # Algunos avisos informan el presupuesto solo en letras: se muestra tal cual, sin convertir.
                     m_letras = re.search(
                         r"Presupuesto\s+oficial\s*:?\s*\(?\s*([A-Za-zÁÉÍÓÚÑáéíóúñ][^.\n]*(?:\n[^.\n]*)?(?:\d+/\d+[^.)]*)?)\)?\s*\.",
                         cuerpo,
@@ -284,7 +293,6 @@ class BoletinOficialPba(Fuente):
                     if m_letras and re.search(r"mil|mill[oó]n|centavos", m_letras.group(1), re.IGNORECASE):
                         presupuesto = re.sub(r"\s+", " ", m_letras.group(1)).strip(" ()")
 
-                # Apertura
                 m_ap = re.search(
                     r"(?:apertura\s+de\s+(?:las\s+)?(?:propuestas|ofertas|sobres)\s+se\s+realizar[aá][^.\n]*?el\s+d[ií]a|"
                     r"acto\s+de\s+apertura[^.\n]*?el\s+d[ií]a|"
@@ -300,7 +308,6 @@ class BoletinOficialPba(Fuente):
                     if f_dt and f_dt < hoy:
                         continue
 
-                # Pliego
                 m_pliego = re.search(
                     r"Valor\s*de(?:l)?\s*pliego\s*[:\-]?\s*([^|\n]{3,60}?)(?:\.\s+[A-Z]|Presupuesto|Fecha|Apertura|Expediente|\||$)",
                     cuerpo,
@@ -308,7 +315,6 @@ class BoletinOficialPba(Fuente):
                 )
                 valor_pliego = montos.get("pliego") or (m_pliego.group(1).strip(" .") if m_pliego else NO_INFORMADO)
 
-                # Objeto / Motivo
                 m_obj = re.search(
                     r"(?:Denominaci[óo]n|Motivo|Objeto|cuyo\s+objeto\s+es\s+la\s+obra\s+denominada|para\s+(?:la\s+)?(?:Ejecuci[óo]n|Contratar\s+la\s+Ejecuci[óo]n|licitar\s+la\s+Obra)|\bObra\b)\s*[:\-]?\s*([^\n]+(?:\n[^\n]+)?)",
                     cuerpo,
@@ -320,7 +326,6 @@ class BoletinOficialPba(Fuente):
                     primeras_lineas = [l.strip() for l in cuerpo.split("\n") if l.strip()]
                     objeto_limpio = re.sub(r"\s+", " ", " ".join(primeras_lineas[:2])).strip(" |.-")
 
-                # Limpieza de prefijos y colas redundantes en el objeto
                 objeto_limpio = re.sub(r"^(?:de\s+la\s+obra\b|obra\b)\s*[:\-]?\s*", "", objeto_limpio, flags=re.IGNORECASE)
                 objeto_limpio = re.sub(
                     r"^(?:para\s+llevar\s+la\s+contrataci[oó]n\s+de\s+una?\s+constructora\s+que\s+realice\s+la\s+obra\s+(?:de\s+)?)",
@@ -331,6 +336,15 @@ class BoletinOficialPba(Fuente):
                 objeto_limpio = re.sub(r"[,;]?\s*cuyo\s+presupuesto\s+oficial.*$", "", objeto_limpio, flags=re.IGNORECASE)
                 objeto_limpio = re.sub(r"\s+", " ", objeto_limpio).strip(" |.-")
 
+                codigo_proc = ""
+                m_proc = _RX_PROCESO.search(texto_evaluar)
+                if m_proc:
+                    codigo_proc = m_proc.group(1)
+                else:
+                    m_exp = _RX_EXP_GDE.search(texto_evaluar)
+                    if m_exp:
+                        codigo_proc = m_exp.group(0)
+
                 link_pagina = f"{url_pdf}#page={num_pag}"
                 id_fuente = f"bopba_{ed['numero']}_{num_pag}_{re.sub(r'[^a-zA-Z0-9]', '_', lic_titulo)}"
 
@@ -338,17 +352,21 @@ class BoletinOficialPba(Fuente):
                     continue
                 vistos.add(id_fuente)
 
+                texto_original = f"ENCABEZADO ORGANISMO: {org}\nLLAMADO: {lic_titulo}\nEDICTO COMPLETO:\n{cuerpo[:3500]}"
+
                 resultados.append(
                     Licitacion(
                         fuente=self.clave,
                         id_fuente=id_fuente,
                         organismo=f"BOPBA - {org}",
                         numero=lic_titulo,
-                        objeto=objeto_limpio[:420],
+                        objeto=objeto_limpio[:420] if objeto_limpio else lic_titulo,
                         link=link_pagina,
                         presupuesto_oficial=presupuesto,
                         apertura=apertura_str,
                         valor_pliego=valor_pliego,
+                        texto_original=texto_original,
+                        codigo_proceso=codigo_proc,
                     )
                 )
 

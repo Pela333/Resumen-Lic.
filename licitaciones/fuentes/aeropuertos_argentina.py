@@ -12,7 +12,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ class AeropuertosArgentina(Fuente):
             if not titulo:
                 continue
 
-            if not es_de_obra_o_arquitectura(f"{titulo} {desc} {modalidad}", organismo=self.nombre):
+            if not es_candidato_para_ia(f"{titulo} {desc} {modalidad}", organismo=self.nombre):
                 continue
 
             id_pub = str(item.get("ID_Publicacion") or "")
@@ -131,6 +131,7 @@ class AeropuertosArgentina(Fuente):
                     recepcion_ofertas=rec_str,
                     apertura=ap_str,
                     lugar_consulta=", ".join(consultas) if consultas else NO_INFORMADO,
+                    texto_original=f"Aeropuertos Argentina | {numero} | {titulo} | {desc} | Presupuesto: {presupuesto} | Apertura: {ap_str}",
                 )
             )
 

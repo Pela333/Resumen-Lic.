@@ -33,14 +33,11 @@ _MESES_ES = {
 }
 
 from ..filtro import (
-    PATRON_EXCLUSION,
-    PATRON_OBRA,
     cumple_filtro_monto,
     es_de_obra_o_arquitectura,
     parsear_monto_pesos,
 )
-
-EXCLUSIONES_GENERALES = PATRON_EXCLUSION
+from ..prefiltro import es_candidato_para_ia, es_circular_o_no_llamado
 
 
 def fecha_hoy_arg() -> date:

@@ -11,8 +11,8 @@ import logging
 import re
 from typing import Any
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import NO_INFORMADO, Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 log = logging.getLogger("licitaciones.ausol")
@@ -87,7 +87,7 @@ class Ausol(Fuente):
             if fecha_iso and fecha_iso < hoy:
                 continue
 
-            if not es_de_obra_o_arquitectura(f"{it.get('etiqueta', '')} {it.get('titulo', '')}", organismo=self.nombre):
+            if not es_candidato_para_ia(f"{it.get('etiqueta', '')} {it.get('titulo', '')}", organismo=self.nombre, es_portal_obra=True):
                 continue
             resultados.append(self._mapear(it))
 
@@ -121,4 +121,6 @@ class Ausol(Fuente):
             valor_pliego="Pliego digital",
             lugar_consulta="Mesa de compras AUSOL",
             extra=extra,
+            texto_original=f"AUSOL | {etiqueta} | {titulo} | Apertura: {fecha_aper} | Estado: {estado}",
+            es_fuente_exclusiva_obra=True,
         )

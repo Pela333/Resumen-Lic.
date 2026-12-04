@@ -12,8 +12,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import NO_INFORMADO, Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -89,16 +89,18 @@ class MinfraPba(Fuente):
             # Enriquecimiento con ficha de detalle (presupuesto oficial y lugar exacto de apertura)
             presupuesto_str = NO_INFORMADO
             lugar_aper = NO_INFORMADO
+            det_texto = ""
             try:
                 r_det = sesion.get(link_detalle, timeout=10)
                 if r_det.status_code == 200:
                     s_det = BeautifulSoup(r_det.text, "html.parser")
+                    det_texto = s_det.get_text(" ", strip=True)
                     for p_det in s_det.find_all(["p", "div"]):
                         t_det = p_det.get_text(strip=True)
                         if "presupuesto oficial:" in t_det.lower():
                             val_p = t_det.split(":")[-1].strip()
                             if val_p:
-                                presupuesto_str = f"$ {val_p}"
+                                presupuesto_str = val_p if "$" in val_p else f"$ {val_p}"
                         elif "lugar de apertura:" in t_det.lower():
                             val_l = t_det.split(":")[-1].strip()
                             if val_l:
@@ -119,8 +121,14 @@ class MinfraPba(Fuente):
                 extra["Expediente"] = expediente
 
             organismo = f"Min. Infraestructura PBA - {comitente}" if comitente else self.nombre
-            if not es_de_obra_o_arquitectura(objeto, organismo=organismo):
+            if not es_candidato_para_ia(objeto, organismo=organismo, texto_completo=det_texto, es_portal_obra=True):
                 continue
+
+            texto_orig = (
+                f"ORGANISMO: {organismo}\nMUNICIPIO: {municipio}\nPROCEDIMIENTO: {numero}\n"
+                f"EXPEDIENTE: {expediente}\nOBJETO: {objeto}\nPRESUPUESTO: {presupuesto_str}\n"
+                f"APERTURA: {apertura_completa}\nDETALLE: {det_texto[:2000]}"
+            )
 
             resultados.append(
                 Licitacion(
@@ -133,6 +141,9 @@ class MinfraPba(Fuente):
                     presupuesto_oficial=presupuesto_str,
                     apertura=apertura_completa,
                     extra=extra,
+                    texto_original=texto_orig,
+                    es_fuente_exclusiva_obra=True,
+                    codigo_proceso=proc or expediente,
                 )
             )
 

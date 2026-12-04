@@ -1,8 +1,9 @@
 """Memoria del sistema (SQLite, un solo archivo local, costo cero).
 
 Guarda:
-- Cada licitación vista, y si ya fue enviada por mail.
-  Se envía "todo lo que todavía no se envió", así una corrida fallida no pierde nada.
+- Cada licitación vista y si ya fue enviada por mail (o descartada).
+- Identidades canónicas de licitaciones ya enviadas (`claves_enviadas`) para no repetir jamás.
+- Caché de análisis estructurados de IA (`analisis_ia`) para ahorrar cuota ante reintentos.
 - Cada consulta a cada fuente, para detectar fuentes caídas o rediseñadas.
 """
 
@@ -12,6 +13,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from .identidad import extraer_claves_canonicas
 from .modelo import Licitacion
 
 ESQUEMA = """
@@ -31,19 +33,31 @@ CREATE TABLE IF NOT EXISTS consultas (
     nuevas INTEGER NOT NULL,
     mensaje TEXT
 );
+CREATE TABLE IF NOT EXISTS analisis_ia (
+    hash_contenido TEXT PRIMARY KEY,
+    uid TEXT,
+    resultado_json TEXT NOT NULL,
+    fecha TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claves_enviadas (
+    clave TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    fecha TEXT NOT NULL
+);
 """
 
 
 class BaseDatos:
     def __init__(self, ruta: str | Path) -> None:
-        Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+        if str(ruta) != ":memory:":
+            Path(ruta).parent.mkdir(parents=True, exist_ok=True)
         self.con = sqlite3.connect(ruta)
         self.con.executescript(ESQUEMA)
 
     def guardar(self, lic: Licitacion, ahora: str) -> bool:
         """Guarda la licitación. Devuelve True si es nueva.
 
-        Si ya existía y todavía no se envió, actualiza sus datos (por si la fuente los corrigió).
+        Si ya existía y todavía no se envió, actualiza sus datos (por si la fuente o IA los mejoró).
         """
         datos = json.dumps(lic.a_dict(), ensure_ascii=False)
         with self.con:
@@ -59,24 +73,91 @@ class BaseDatos:
             )
             return False
 
+    def ya_cerrado_uid(self, uid: str) -> bool:
+        """True si el UID ya fue enviado o descartado en una corrida anterior."""
+        row = self.con.execute(
+            "SELECT 1 FROM licitaciones WHERE uid = ? AND enviada_en IS NOT NULL",
+            (uid,),
+        ).fetchone()
+        return row is not None
+
     def pendientes(self) -> list[Licitacion]:
         filas = self.con.execute(
             "SELECT datos FROM licitaciones WHERE enviada_en IS NULL ORDER BY fuente, detectada_en"
         ).fetchall()
         return [Licitacion.desde_dict(json.loads(f[0])) for f in filas]
 
-    def enviadas(self) -> list[Licitacion]:
+    def enviadas(self, limite: int | None = None) -> list[Licitacion]:
         """Licitaciones ya enviadas por mail (sin las descartadas por filtro o duplicado)."""
-        filas = self.con.execute(
+        sql = (
             "SELECT datos FROM licitaciones WHERE enviada_en IS NOT NULL "
-            "AND enviada_en NOT LIKE '%_no_pertinente' AND enviada_en NOT LIKE '%_duplicada'"
-        ).fetchall()
+            "AND enviada_en NOT LIKE '%_no_pertinente' AND enviada_en NOT LIKE '%_duplicada' "
+            "ORDER BY enviada_en DESC"
+        )
+        if limite is not None and limite > 0:
+            filas = self.con.execute(f"{sql} LIMIT ?", (int(limite),)).fetchall()
+        else:
+            filas = self.con.execute(sql).fetchall()
         return [Licitacion.desde_dict(json.loads(f[0])) for f in filas]
 
+    def obtener_claves_enviadas(self) -> set[str]:
+        filas = self.con.execute("SELECT clave FROM claves_enviadas").fetchall()
+        return {f[0] for f in filas}
+
+    def sincronizar_claves_historicas(self) -> int:
+        """Indexa las claves canónicas de todas las licitaciones ya enviadas en la DB."""
+        filas = self.con.execute(
+            "SELECT uid, datos, enviada_en FROM licitaciones WHERE enviada_en IS NOT NULL "
+            "AND enviada_en NOT LIKE '%_no_pertinente' AND enviada_en NOT LIKE '%_duplicada'"
+        ).fetchall()
+        nuevas = 0
+        with self.con:
+            for uid, raw, fecha in filas:
+                lic = Licitacion.desde_dict(json.loads(raw))
+                for clave in extraer_claves_canonicas(lic):
+                    cur = self.con.execute(
+                        "INSERT OR IGNORE INTO claves_enviadas (clave, uid, fecha) VALUES (?, ?, ?)",
+                        (clave, uid, fecha or ""),
+                    )
+                    nuevas += cur.rowcount
+        return nuevas
+
     def marcar_enviadas(self, uids: list[str], ahora: str) -> None:
+        if not uids:
+            return
+        es_envio_real = not (ahora.endswith("_no_pertinente") or ahora.endswith("_duplicada"))
         with self.con:
             self.con.executemany(
                 "UPDATE licitaciones SET enviada_en = ? WHERE uid = ?", [(ahora, u) for u in uids]
+            )
+            if es_envio_real:
+                for u in uids:
+                    row = self.con.execute("SELECT datos FROM licitaciones WHERE uid = ?", (u,)).fetchone()
+                    if row:
+                        lic = Licitacion.desde_dict(json.loads(row[0]))
+                        for clave in extraer_claves_canonicas(lic):
+                            self.con.execute(
+                                "INSERT OR IGNORE INTO claves_enviadas (clave, uid, fecha) VALUES (?, ?, ?)",
+                                (clave, u, ahora),
+                            )
+
+    def obtener_analisis_ia(self, hash_contenido: str) -> dict | None:
+        row = self.con.execute(
+            "SELECT resultado_json FROM analisis_ia WHERE hash_contenido = ?",
+            (hash_contenido,),
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            return json.loads(row[0])
+        except Exception:
+            return None
+
+    def guardar_analisis_ia(self, hash_contenido: str, uid: str, resultado: dict, ahora: str) -> None:
+        with self.con:
+            self.con.execute(
+                "INSERT OR REPLACE INTO analisis_ia (hash_contenido, uid, resultado_json, fecha) VALUES (?, ?, ?, ?)",
+                (hash_contenido, uid, json.dumps(resultado, ensure_ascii=False), ahora),
             )
 
     def registrar_consulta(self, fuente: str, ahora: str, estado: str, visibles: int, nuevas: int,

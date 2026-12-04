@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ class AmbienteNacion(Fuente):
 
             objeto = re.sub(r"^\d{1,2}\s+de\s+[a-zA-Z]+\s+de\s+\d{4}", "", texto).strip()
 
-            if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+            if not es_candidato_para_ia(objeto, organismo=self.nombre):
                 continue
 
             resultados.append(

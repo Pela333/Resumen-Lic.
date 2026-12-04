@@ -13,7 +13,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from typing import Any
 
-from ..filtro import es_de_obra_o_arquitectura
+from ..prefiltro import es_candidato_para_ia
 from ..modelo import NO_INFORMADO, Licitacion
 from .base import EstructuraCambiada, Fuente, registrar
 
@@ -68,7 +68,7 @@ class CorredoresViales(Fuente):
             tipo_nombre = str(it.get("tipo_nombre") or "Licitación")
             requerimiento = str(it.get("requerimiento") or "").strip()
 
-            if not es_de_obra_o_arquitectura(requerimiento, organismo=self.nombre):
+            if not es_candidato_para_ia(requerimiento, organismo=self.nombre):
                 continue
             link = f"https://corredoresvialessa.com.ar/licitaciones/{lic_id}" if lic_id else self.url
 

@@ -8,17 +8,21 @@
 ## 1. Perfil de la Empresa y Criterio de Selección
 
 * **Tipo de empresa:** Constructora.
-* **Especialidad principal:** Obras viales y obras de arquitectura.
+* **Alcance geográfico:** Toda la República Argentina (sin restricción provincial ni monto mínimo).
+* **Especialidad principal:** Obras viales, arquitectura, infraestructura y espacio público/alumbrado.
 * **Criterio de vigencia de fechas:**
   * **Solo licitaciones abiertas / vigentes:** Se descartan automáticamente llamados cuya fecha de apertura ya haya pasado (`fecha_apertura < hoy`) o figuren como adjudicadas/finalizadas, aunque el organismo las siga mostrando en su sitio.
-* **Criterio de filtrado temático:**
-  * **Empresa constructora:** Obras de arquitectura, infraestructura (hidráulica, cloacal, agua, eléctrica de media/alta tensión, portuaria) y viales de cualquier tipo.
-  * **Exclusiones automáticas:**
-    - Compras y adquisiciones de bienes, suministros e insumos sueltos (indumentaria/uniformes, luminarias/lámparas LED, caños/termofusión, insumos de impermeabilización, repuestos de aire acondicionado, reductores de velocidad plásticos, gases, etc.).
-    - Servicios menores de mantenimiento de equipos o aparatos puntuales (equipos de aire acondicionado, grupos electrógenos, luminarias cialíticas de quirófano, instrumental médico, ascensores).
-    - Tecnología, software y servicios en la nube (desarrollo evolutivo, soporte en la nube, plataformas web, fibra óptica pura de datos).
-    - Pertrechos navales y equipamiento militar bélico (destructores, buques, puentes de navegación, sistemas hidráulicos navales).
-    - Servicios generales no constructivos (limpieza, seguridad privada, seguros/pólizas, catering).
+* **Criterio de clasificación IA (`licitaciones/analizador_ia.py`):**
+  * **SÍ entran:**
+    - Construcción nueva, ampliaciones, remodelaciones integrales, restauraciones y puestas en valor de edificios (escuelas, hospitales, CAPS/CeSAC, universidades, oficinas públicas, galpones, etc.).
+    - Obras viales (rutas, autopistas, pavimentación, bacheo vial, cordón cuneta, puentes, pasos bajo nivel, caminos rurales de envergadura).
+    - Obras de infraestructura (hidráulicas, pluviales, presas, defensas, cloacas, agua potable, acueductos, eléctricas de media/alta tensión, portuarias y aeroportuarias).
+    - Obras de espacio público / urbanización (plazas, parques, veredas a escala urbana, centros comerciales a cielo abierto) y obras de alumbrado público / reconversión lumínica en vía pública.
+  * **Exclusiones taxativas (NO entran):**
+    - Refacciones menores y mantenimiento chico puntual (pintura, puertas, arreglos chicos de cocinas o baños, contrataciones menores escolares, canchas menores / césped sintético).
+    - Contrataciones de servicios, incluidas las de **servicio de obra** (mantenimiento edilicio preventivo/correctivo, limpieza y desobstrucción cloacal/pluvial, operación y mantenimiento de plantas o bombeo, corte de pasto, higiene, consultorías sin obra, seguros, vigilancia, IT/software).
+    - Compras, adquisiciones o alquileres de bienes, insumos, equipamiento, máquinas viales, vehículos o materiales sueltos (aunque mencionen "para obra").
+    - Circulares (con/sin consulta, aclaratorias, modificatorias), prórrogas de apertura, fe de erratas, adjudicaciones y anulaciones.
   * **Portales y boletines:** Se monitorean los 34 portales y boletines oficiales (Nación, CABA, PBA y municipios) aplicando este filtrado tanto en origen como de manera centralizada.
   * **Filtro de montos mínimos:** Configurable en `config.toml` (`[filtros].presupuesto_minimo_pesos`). Permite establecer un umbral de presupuesto oficial mínimo para descartar obras pequeñas.
   * Catálogo completo de enlaces y estado de desarrollo: ver archivo [FUENTES.md](FUENTES.md).
@@ -42,7 +46,7 @@ Para cada licitación detectada, el sistema intentará recopilar los siguientes 
 
 ## 3. Alcance de la Extracción
 
-* **Fase Actual (MVP - $0.00):** La información se extrae **únicamente del contenido visible en las páginas web** (pantallas, tablas, fichas de detalle y datos estructurados).
+* **Fase Actual (IA Estructurada - $0.00):** Cada candidato vigente entrega su texto íntegro a **Google Gemini (`gemini-2.5-flash`)** vía `GEMINI_API_KEY` gratuita para clasificar la obra con precisión contextual y extraer limpiamente organismo, objeto, código de proceso, presupuesto oficial (separado del valor del pliego) y fecha de apertura, con caché en SQLite e identidad canónica anti-duplicados.
 * **Fase Futura (Escalamiento):** Descarga automática de pliegos adjuntos (archivos PDF) y lectura profunda mediante OCR / IA para buscar presupuestos o plazos que no figuren en la carátula web.
 
 ---

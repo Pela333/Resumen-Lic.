@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from ..filtro import es_de_obra_o_arquitectura
+from ..prefiltro import es_candidato_para_ia
 from .aspnet_comun import parsear_fecha_apertura
 from .base import EstructuraCambiada, Fuente, registrar
 
@@ -85,7 +85,7 @@ class SediciUnlp(Fuente):
             id_fuente = link.rstrip("/").split("/")[-1]
 
             objeto_completo = f"{objeto} ({direccion})" if direccion else objeto
-            if not es_de_obra_o_arquitectura(objeto_completo, organismo=self.nombre):
+            if not es_candidato_para_ia(objeto_completo, organismo=self.nombre, texto_completo=texto_desc, es_portal_obra=True):
                 continue
 
             resultados.append(
@@ -100,6 +100,8 @@ class SediciUnlp(Fuente):
                     apertura=apertura_raw,
                     valor_pliego=valor_pliego,
                     lugar_consulta=consultas,
+                    texto_original=f"UNLP SEDICI | {titulo}\n{texto_desc[:3000]}",
+                    es_fuente_exclusiva_obra=True,
                 )
             )
 

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ TZ_ARG = ZoneInfo("America/Argentina/Buenos_Aires")
 class Aysa(Fuente):
     clave = "aysa"
     nombre = "AySA - Agua y Saneamientos Argentinos"
-    url = "https://www.aysa.com.ar/proveedores/licitaciones/Licitaciones-Bienes-Servicios/"
+    url = "https://www.aysa.com.ar/proveedores/licitaciones/licitaciones_infraestructura/"
     api_url = "https://www.aysa.com.ar/api/licitaciones/getLicitacionesObraByFiltersPublic"
 
     def recolectar(self) -> list[Licitacion]:
@@ -65,7 +65,7 @@ class Aysa(Fuente):
                 continue
 
             objeto = (row.get("Objeto") or "").strip()
-            if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+            if not es_candidato_para_ia(objeto, organismo=self.nombre, es_portal_obra=True):
                 continue
 
             lic_id = str(row.get("Id") or "")
@@ -94,6 +94,9 @@ class Aysa(Fuente):
                     presupuesto_oficial=presupuesto_str,
                     apertura=ap_str,
                     extra=extra,
+                    texto_original=f"AySA Obras Infraestructura | Nro: {numero} | Estado: {estado} | Objeto: {objeto} | Presupuesto: {presupuesto_str}",
+                    es_fuente_exclusiva_obra=True,
+                    codigo_proceso=numero,
                 )
             )
 

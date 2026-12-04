@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura
+from .aspnet_comun import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ class Agp(Fuente):
             if f_dt < hoy:
                 continue
 
-            if not es_de_obra_o_arquitectura(obj, organismo=self.nombre):
+            if not es_candidato_para_ia(obj, organismo=self.nombre, texto_completo=txt):
                 continue
 
             # Encontrar primer enlace a pliego o carátula si existe
@@ -93,6 +93,7 @@ class Agp(Fuente):
                     presupuesto_oficial=pres,
                     apertura=ap_str,
                     extra={"Tipo de Proceso": tipo},
+                    texto_original=txt[:2500],
                 )
             )
 

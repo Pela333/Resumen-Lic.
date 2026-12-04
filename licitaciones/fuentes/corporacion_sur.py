@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..modelo import NO_INFORMADO, Licitacion
-from .aspnet_comun import es_de_obra_o_arquitectura, parsear_fecha_apertura
+from .aspnet_comun import es_candidato_para_ia, parsear_fecha_apertura
 from .base import Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ class CorporacionSur(Fuente):
             href = a["href"].strip()
             if not re.search(r"licitaci[óo]n", txt, re.IGNORECASE):
                 continue
-            if not es_de_obra_o_arquitectura(txt, organismo=self.nombre):
+            if not es_candidato_para_ia(txt, organismo=self.nombre):
                 continue
             f_dt = parsear_fecha_apertura(txt)
             if not f_dt or f_dt < hoy:

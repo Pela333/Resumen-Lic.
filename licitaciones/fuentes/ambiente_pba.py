@@ -13,7 +13,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
-from ..filtro import es_de_obra_o_arquitectura
+from ..prefiltro import es_candidato_para_ia
 from ..modelo import NO_INFORMADO, Licitacion
 from .base import EstructuraCambiada, Fuente, registrar
 
@@ -89,7 +89,7 @@ class AmbientePba(Fuente):
             if f_dt is None or f_dt < hoy:
                 continue
 
-            if not es_de_obra_o_arquitectura(titulo, organismo=self.nombre):
+            if not es_candidato_para_ia(titulo, organismo=self.nombre, texto_completo=b):
                 continue
 
             m_num = re.search(r"N[°º]\s*([0-9/\-]+)", titulo, re.IGNORECASE)
@@ -105,6 +105,7 @@ class AmbientePba(Fuente):
                     link=self.url,
                     presupuesto_oficial=NO_INFORMADO,
                     apertura=ap_str,
+                    texto_original=b[:2500],
                 )
             )
 

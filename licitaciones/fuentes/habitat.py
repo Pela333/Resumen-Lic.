@@ -12,8 +12,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
-from ..filtro import es_de_obra_o_arquitectura
 from ..modelo import NO_INFORMADO, Licitacion
+from ..prefiltro import es_candidato_para_ia
 from .base import EstructuraCambiada, Fuente, registrar
 
 _log = logging.getLogger(__name__)
@@ -108,7 +108,7 @@ class HabitatPba(Fuente):
                 presupuesto = m_pres.group(1).strip() if m_pres else NO_INFORMADO
 
                 id_fuente = expediente if expediente else re.sub(r"[^a-zA-Z0-9]+", "-", href).strip("-")
-                if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+                if not es_candidato_para_ia(objeto, organismo=self.nombre, texto_completo=det_text, es_portal_obra=True):
                     continue
 
                 resultados.append(
@@ -121,6 +121,9 @@ class HabitatPba(Fuente):
                         link=link_detalle,
                         presupuesto_oficial=presupuesto,
                         apertura=ap_str,
+                        texto_original=det_text[:3500],
+                        es_fuente_exclusiva_obra=True,
+                        codigo_proceso=expediente,
                     )
                 )
             except Exception as exc:
