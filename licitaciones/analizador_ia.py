@@ -241,8 +241,8 @@ class AnalizadorIA:
     def __init__(
         self,
         api_key: str | None = None,
-        modelo_principal: str = "gemini-2.5-flash",
-        modelo_respaldo: str = "gemini-2.5-flash-lite",
+        modelo_principal: str = "gemini-3.5-flash",
+        modelo_respaldo: str = "gemini-3.5-flash-lite",
         tamano_lote: int = 8,
         pausa_entre_lotes: float = 2.0,
         timeout: int = 60,
@@ -350,8 +350,8 @@ class AnalizadorIA:
                 ultimo_error = exc
                 _log.warning("Fallo analizando lote con %s: %s", modelo, exc)
 
-        # Si falla el lote entero y tiene más de 1 ítem, dividir a la mitad para aislar problemas
-        if len(lote) > 1:
+        # Si falla el lote entero (salvo error fatal de auth/modelo 401/403/404), dividir a la mitad
+        if len(lote) > 1 and not re.search(r"HTTP 40[134]", str(ultimo_error or "")):
             mitad = len(lote) // 2
             _log.info("Dividiendo lote de %d en (%d + %d) para reintento.", len(lote), mitad, len(lote) - mitad)
             return self._analizar_lote(lote[:mitad]) + self._analizar_lote(lote[mitad:])

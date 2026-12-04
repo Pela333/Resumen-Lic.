@@ -43,8 +43,8 @@ def _configurar_log(carpeta: Path) -> None:
 def _crear_analizador(cfg: dict) -> AnalizadorIA:
     cfg_ia = cfg.get("ia", {})
     return AnalizadorIA(
-        modelo_principal=str(cfg_ia.get("modelo_principal", "gemini-2.5-flash")),
-        modelo_respaldo=str(cfg_ia.get("modelo_respaldo", "gemini-2.5-flash-lite")),
+        modelo_principal=str(cfg_ia.get("modelo_principal", "gemini-3.5-flash")),
+        modelo_respaldo=str(cfg_ia.get("modelo_respaldo", "gemini-3.5-flash-lite")),
         tamano_lote=int(cfg_ia.get("tamano_lote", 8)),
         pausa_entre_lotes=float(cfg_ia.get("pausa_entre_lotes", 2.0)),
     )

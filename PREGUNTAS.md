@@ -46,7 +46,7 @@ Para cada licitación detectada, el sistema intentará recopilar los siguientes 
 
 ## 3. Alcance de la Extracción
 
-* **Fase Actual (IA Estructurada - $0.00):** Cada candidato vigente entrega su texto íntegro a **Google Gemini (`gemini-2.5-flash`)** vía `GEMINI_API_KEY` gratuita para clasificar la obra con precisión contextual y extraer limpiamente organismo, objeto, código de proceso, presupuesto oficial (separado del valor del pliego) y fecha de apertura, con caché en SQLite e identidad canónica anti-duplicados.
+* **Fase Actual (IA Estructurada - $0.00):** Cada candidato vigente entrega su texto íntegro a **Google Gemini (`gemini-3.5-flash`)** vía `GEMINI_API_KEY` gratuita para clasificar la obra con precisión contextual y extraer limpiamente organismo, objeto, código de proceso, presupuesto oficial (separado del valor del pliego) y fecha de apertura, con caché en SQLite e identidad canónica anti-duplicados.
 * **Fase Futura (Escalamiento):** Descarga automática de pliegos adjuntos (archivos PDF) y lectura profunda mediante OCR / IA para buscar presupuestos o plazos que no figuren en la carátula web.
 
 ---
