@@ -49,15 +49,63 @@ class PuertoLaPlata(Fuente):
         if "no hay licitaciones publicadas" in texto_pagina.lower():
             return []
 
-        # Si hay publicaciones o tablas
-        tabla = soup.find("table")
-        items = soup.find_all(class_=lambda x: x and any(c in x.lower() for c in ["licitacion", "item", "card"]))
-
-        if not tabla and not items:
-            raise EstructuraCambiada("No se reconoció la estructura de listado en Puerto La Plata.")
-
         resultados: list[Licitacion] = []
-        # Parsea filas de tabla si existen
+
+        # Formato actual del sitio: una <article> (tarjeta) por licitación.
+        tarjetas = soup.find_all("article")
+        for art in tarjetas:
+            partes = [p.strip() for p in art.get_text("|", strip=True).split("|") if p.strip()]
+            if len(partes) < 3:
+                continue
+            estado = partes[0]
+            if estado.lower() not in ("abierta", "en consulta", "publicada"):
+                continue  # Cerrada / En evaluación / Adjudicada
+            objeto = partes[1]
+            texto = " | ".join(partes)
+
+            m_exp = re.search(r"(EX-\d{4}-[\w\-#]+(?:\s*-\s*[\w#\-]+)*)", texto)
+            numero = m_exp.group(1).replace(" ", "") if m_exp else objeto[:40]
+            m_tipo = re.search(r"TIPO:\s*([^|]+)", texto)
+            m_monto = re.search(r"Monto:\s*\|\s*((?:USD|U\$S)?\s*\$?\s*[\d.,]+)(?:\s*\|\s*(\+\s*IVA))?", texto, re.IGNORECASE)
+            presupuesto = NO_INFORMADO
+            if m_monto:
+                presupuesto = m_monto.group(1).strip() + (f" {m_monto.group(2)}" if m_monto.group(2) else "")
+            m_ap = re.search(r"presentaci[oó]n de ofertas:\s*\|\s*(\d{1,2}/\d{1,2}/\d{4}(?:\s+\d{1,2}:\d{2})?)", texto, re.IGNORECASE)
+            apertura = m_ap.group(1) if m_ap else NO_INFORMADO
+            if m_ap:
+                m_f = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", apertura)
+                try:
+                    if datetime(int(m_f.group(3)), int(m_f.group(2)), int(m_f.group(1))).date() < hoy:
+                        continue
+                except ValueError:
+                    pass
+
+            if not es_de_obra_o_arquitectura(objeto, organismo=self.nombre):
+                continue
+
+            extra = {}
+            if m_tipo:
+                extra["Tipo de Proceso"] = m_tipo.group(1).strip()
+            resultados.append(
+                Licitacion(
+                    fuente=self.clave,
+                    id_fuente=numero,
+                    organismo=self.nombre,
+                    numero=numero,
+                    objeto=objeto,
+                    link=self.url,
+                    presupuesto_oficial=presupuesto,
+                    apertura=apertura,
+                    extra=extra,
+                )
+            )
+        if tarjetas:
+            return resultados
+
+        # Formato anterior (tabla), por si el sitio vuelve a usarlo.
+        tabla = soup.find("table")
+        if not tabla:
+            raise EstructuraCambiada("No se reconoció la estructura de listado en Puerto La Plata.")
         if tabla:
             for tr in tabla.find_all("tr")[1:]:
                 tds = [td.get_text(strip=True) for td in tr.find_all("td")]
