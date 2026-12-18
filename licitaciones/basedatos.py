@@ -179,3 +179,11 @@ class BaseDatos:
                 break
             racha += 1
         return racha
+
+    def ya_corrio_desde(self, fecha_iso: str, min_fuentes: int = 10) -> bool:
+        """True si ya se registró una corrida completa en o después de `fecha_iso` (YYYY-MM-DD)."""
+        row = self.con.execute(
+            "SELECT COUNT(DISTINCT fuente) FROM consultas WHERE substr(fecha, 1, 10) >= ?",
+            (fecha_iso,),
+        ).fetchone()
+        return bool(row and row[0] >= min_fuentes)

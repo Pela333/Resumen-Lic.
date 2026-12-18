@@ -17,6 +17,7 @@ import requests
 import urllib3
 from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from ..modelo import NO_INFORMADO, Licitacion
 from .aspnet_comun import es_candidato_para_ia, parsear_fecha_apertura
@@ -59,10 +60,18 @@ class DgcyePba(Fuente):
                 )
             }
         )
-        sesion.mount("https://", _LegacySSLAdapter())
+        reintentos = Retry(
+            total=3,
+            connect=2,
+            read=2,
+            backoff_factor=2,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=("GET",),
+        )
+        sesion.mount("https://", _LegacySSLAdapter(max_retries=reintentos))
 
         try:
-            resp = sesion.get(self.url, timeout=self.web.timeout, verify=False)
+            resp = sesion.get(self.url, timeout=(15, 45), verify=False)
             resp.raise_for_status()
         except Exception as exc:
             raise EstructuraCambiada(f"Error conectando con DGCyE ABC ({self.url}): {exc}") from exc

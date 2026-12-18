@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import argparse
 import collections
+from contextlib import contextmanager
 import logging
 import os
 import shutil
+import socket
 import sys
+import time
 import tomllib
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -31,13 +34,71 @@ log = logging.getLogger("licitaciones")
 
 def _configurar_log(carpeta: Path) -> None:
     carpeta.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = [
+        logging.FileHandler(carpeta / "ejecucion.log", encoding="utf-8")
+    ]
+    if sys.stdout is not None:
+        handlers.insert(0, logging.StreamHandler(sys.stdout))
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
-        handlers=[logging.StreamHandler(sys.stdout),
-                  logging.FileHandler(carpeta / "ejecucion.log", encoding="utf-8")],
+        handlers=handlers,
     )
     logging.getLogger("fontTools").setLevel(logging.WARNING)
+
+
+def ultimo_dia_programado(
+    ahora: datetime,
+    dias_semana: tuple[int, ...] = (0, 2, 4),
+    hora_programada: int = 8,
+) -> str:
+    """Devuelve YYYY-MM-DD del último ciclo programado (Lun=0, Mié=2, Vie=4 a las 08:00) ya vencido."""
+    candidato = ahora.date()
+    if candidato.weekday() in dias_semana and ahora.hour < hora_programada:
+        candidato -= timedelta(days=1)
+    while candidato.weekday() not in dias_semana:
+        candidato -= timedelta(days=1)
+    return candidato.isoformat()
+
+
+def _esperar_red(max_espera: int = 60) -> bool:
+    """Espera conectividad a Internet tras despertar de suspensión (hasta `max_espera` segundos)."""
+    limite = time.monotonic() + max(0, max_espera)
+    while True:
+        for host in ("1.1.1.1", "8.8.8.8"):
+            try:
+                with socket.create_connection((host, 443), timeout=3):
+                    return True
+            except OSError:
+                continue
+        if time.monotonic() >= limite:
+            return False
+        time.sleep(3)
+
+
+@contextmanager
+def _bloqueo_corrida(ruta_lock: Path, vigencia_seg: int = 1800):
+    """Evita corridas simultáneas si coinciden dos disparadores del Programador de tareas."""
+    ruta_lock.parent.mkdir(parents=True, exist_ok=True)
+    if ruta_lock.exists():
+        try:
+            edad = time.time() - ruta_lock.stat().st_mtime
+            if edad < vigencia_seg:
+                yield False
+                return
+        except OSError:
+            pass
+    try:
+        ruta_lock.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pass
+    try:
+        yield True
+    finally:
+        try:
+            ruta_lock.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _crear_analizador(cfg: dict) -> AnalizadorIA:
@@ -45,8 +106,9 @@ def _crear_analizador(cfg: dict) -> AnalizadorIA:
     return AnalizadorIA(
         modelo_principal=str(cfg_ia.get("modelo_principal", "gemini-3.5-flash")),
         modelo_respaldo=str(cfg_ia.get("modelo_respaldo", "gemini-3.5-flash-lite")),
-        tamano_lote=int(cfg_ia.get("tamano_lote", 8)),
+        tamano_lote=int(cfg_ia.get("tamano_lote", 6)),
         pausa_entre_lotes=float(cfg_ia.get("pausa_entre_lotes", 2.0)),
+        timeout=int(cfg_ia.get("timeout_segundos", 90)),
     )
 
 
@@ -146,21 +208,57 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Resumen automático de licitaciones")
     parser.add_argument("--sin-enviar", action="store_true",
                         help="Genera el reporte pero no envía el mail ni marca licitaciones como enviadas")
+    parser.add_argument("--si-corresponde", action="store_true",
+                        help="Ejecuta solo si el último día programado (Lun/Mié/Vie >=08:00) aún no corrió")
     parser.add_argument("--auditar-historico", nargs="?", const=60, type=int, default=0,
                         help="Audita las últimas N licitaciones enviadas contra el nuevo filtro IA sin modificar la DB")
     args = parser.parse_args(argv)
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     cfg = tomllib.loads((RAIZ / "config.toml").read_text(encoding="utf-8"))
     load_dotenv(RAIZ / ".env")
 
     ruta_db_real = RAIZ / cfg["general"]["base_de_datos"]
-    _configurar_log(ruta_db_real.parent)
     zona = ZoneInfo(cfg["general"]["zona_horaria"])
     ahora = datetime.now(zona)
+
+    if args.si_corresponde and not args.sin_enviar and not args.auditar_historico:
+        objetivo = ultimo_dia_programado(ahora)
+        if ruta_db_real.exists() and BaseDatos(ruta_db_real).ya_corrio_desde(objetivo):
+            return 0
+
+    _configurar_log(ruta_db_real.parent)
     marca = ahora.isoformat(timespec="seconds")
     fecha_legible = ahora.strftime("%d/%m/%Y %H:%M")
     salida = RAIZ / cfg["general"]["carpeta_salida"]
+
+    with _bloqueo_corrida(ruta_db_real.parent / ".ejecucion.lock") as adquirido:
+        if not adquirido:
+            log.info("Ya hay otra corrida de licitaciones en ejecución; se omite este disparo.")
+            return 0
+
+        if args.si_corresponde:
+            log.info(
+                "Disparo automático activado: ciclo pendiente desde %s. Verificando conexión de red...",
+                ultimo_dia_programado(ahora),
+            )
+            if not _esperar_red(max_espera=60):
+                log.warning("Sin conexión a Internet tras esperar 60s; se reintentará en el próximo chequeo.")
+                return 1
+
+        return _ejecutar_flujo(args, cfg, ruta_db_real, salida, ahora, marca, fecha_legible)
+
+
+def _ejecutar_flujo(
+    args: argparse.Namespace,
+    cfg: dict,
+    ruta_db_real: Path,
+    salida: Path,
+    ahora: datetime,
+    marca: str,
+    fecha_legible: str,
+) -> int:
 
     try:
         analizador = _crear_analizador(cfg)

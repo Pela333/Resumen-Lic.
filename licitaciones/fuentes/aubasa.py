@@ -52,8 +52,17 @@ class Aubasa(Fuente):
     def recolectar(self) -> list[Licitacion]:
         pagina = self.web.html(self.url)
 
-        if pagina.select_one("div.cuerpo-licitaciones") is None:
-            raise EstructuraCambiada("No se encontró el bloque 'cuerpo-licitaciones' en la página.")
+        titulo = (pagina.title.get_text(" ") if pagina.title else "").lower()
+        tiene_estructura_base = (
+            pagina.select_one("div#Wrapper, header#Header") is not None
+            or ("compras" in titulo and "aubasa" in titulo)
+        )
+        if not tiene_estructura_base and pagina.select_one("div.cuerpo-licitaciones") is None:
+            raise EstructuraCambiada("No se reconoció la estructura base del portal de compras de AUBASA.")
+
+        # Cuando AUBASA no tiene llamados activos, la página carga sin <div class="cuerpo-licitaciones">.
+        if pagina.select_one("div.cuerpo-licitaciones") is None and not pagina.select("table.table-striped"):
+            return []
 
         # Tablas y enlaces en orden de aparición: cada enlace pertenece a la última tabla vista.
         elementos = pagina.find_all(

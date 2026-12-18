@@ -243,9 +243,9 @@ class AnalizadorIA:
         api_key: str | None = None,
         modelo_principal: str = "gemini-3.5-flash",
         modelo_respaldo: str = "gemini-3.5-flash-lite",
-        tamano_lote: int = 8,
+        tamano_lote: int = 6,
         pausa_entre_lotes: float = 2.0,
-        timeout: int = 60,
+        timeout: int = 90,
     ) -> None:
         clave = (api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")).strip()
         if not clave:
@@ -258,6 +258,7 @@ class AnalizadorIA:
         self.tamano_lote = max(1, int(tamano_lote))
         self.pausa_entre_lotes = max(0.0, float(pausa_entre_lotes))
         self.timeout = timeout
+        self._fallos_principal = 0
 
     def _endpoint(self, modelo: str) -> str:
         return f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
@@ -335,7 +336,10 @@ class AnalizadorIA:
         payload = self._construir_payload(lote)
         modelos = [self.modelo_principal]
         if self.modelo_respaldo and self.modelo_respaldo != self.modelo_principal:
-            modelos.append(self.modelo_respaldo)
+            if self._fallos_principal >= 2:
+                modelos = [self.modelo_respaldo, self.modelo_principal]
+            else:
+                modelos.append(self.modelo_respaldo)
 
         ultimo_error: Exception | None = None
         for modelo in modelos:
@@ -348,6 +352,8 @@ class AnalizadorIA:
                 )
             except Exception as exc:
                 ultimo_error = exc
+                if modelo == self.modelo_principal:
+                    self._fallos_principal += 1
                 _log.warning("Fallo analizando lote con %s: %s", modelo, exc)
 
         # Si falla el lote entero (salvo error fatal de auth/modelo 401/403/404), dividir a la mitad

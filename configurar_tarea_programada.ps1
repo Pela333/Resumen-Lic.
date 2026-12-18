@@ -1,0 +1,75 @@
+# Configura la tarea programada \ResumenLicitaciones en Windows con recuperación automática.
+# - Disparo 1: Lunes, Miércoles y Viernes a las 08:00 AM (despierta el equipo si está suspendido).
+# - Disparo 2: Al iniciar sesión el usuario (con 2 min de espera para Wi-Fi), por si la PC estaba apagada.
+# - Disparo 3: Chequeo silencioso cada 2 horas (09:00 a 21:00) vía pythonw.exe --si-corresponde
+#              (tarda <0.1s y no abre ninguna ventana; solo corre si el último Lun/Mié/Vie aún no se envió).
+
+$ErrorActionPreference = "Stop"
+$Raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
+$PythonW = Join-Path $Raiz ".venv\Scripts\pythonw.exe"
+if (-not (Test-Path $PythonW)) {
+    throw "No se encontró pythonw.exe en $PythonW"
+}
+
+$NombreTarea = "ResumenLicitaciones"
+
+$Accion = New-ScheduledTaskAction `
+    -Execute $PythonW `
+    -Argument "-m licitaciones --si-corresponde" `
+    -WorkingDirectory $Raiz
+
+# 1) Lun / Mié / Vie a las 08:00 AM
+$TriggerSemanal = New-ScheduledTaskTrigger `
+    -Weekly `
+    -DaysOfWeek Monday, Wednesday, Friday `
+    -At "08:00"
+
+# 2) Al iniciar sesión (2 minutos de margen para red)
+$TriggerLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$TriggerLogon.Delay = "PT2M"
+
+# 3) Chequeo silencioso de respaldo cada 2 horas durante el día (09:00 a 21:00)
+$TriggerRespaldo = New-ScheduledTaskTrigger `
+    -Daily `
+    -At "09:00"
+$TempRep = New-ScheduledTaskTrigger `
+    -Once `
+    -At "09:00" `
+    -RepetitionInterval (New-TimeSpan -Hours 2) `
+    -RepetitionDuration (New-TimeSpan -Hours 12)
+$TriggerRespaldo.Repetition = $TempRep.Repetition
+
+$Settings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -WakeToRun `
+    -MultipleInstances IgnoreNew `
+    -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+
+$ModoLogon = "S4U"
+try {
+    $PrincipalS4U = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
+    Register-ScheduledTask `
+        -TaskName $NombreTarea `
+        -Action $Accion `
+        -Trigger @($TriggerSemanal, $TriggerLogon, $TriggerRespaldo) `
+        -Settings $Settings `
+        -Principal $PrincipalS4U `
+        -Description "Resumen automatico de licitaciones (Lun/Mie/Vie 08:00 AM + recuperacion automatica silenciosa)" `
+        -Force | Out-Null
+} catch {
+    $ModoLogon = "Interactive"
+    $PrincipalInt = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask `
+        -TaskName $NombreTarea `
+        -Action $Accion `
+        -Trigger @($TriggerSemanal, $TriggerLogon, $TriggerRespaldo) `
+        -Settings $Settings `
+        -Principal $PrincipalInt `
+        -Description "Resumen automatico de licitaciones (Lun/Mie/Vie 08:00 AM + recuperacion automatica silenciosa)" `
+        -Force | Out-Null
+}
+
+Write-Host "Tarea '$NombreTarea' configurada correctamente (Modo: $ModoLogon)."
+Get-ScheduledTaskInfo -TaskName $NombreTarea | Format-List TaskName, LastRunTime, NextRunTime, NumberOfMissedRuns

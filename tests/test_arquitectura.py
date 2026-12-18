@@ -405,6 +405,101 @@ class TestBaseDatosRetrocompatibilidad(unittest.TestCase):
         db.guardar_analisis_ia(h, env[0].uid, {"categoria": "obra_infraestructura"}, "2026-12-04")
         self.assertEqual(db.obtener_analisis_ia(h)["categoria"], "obra_infraestructura")
 
+    def test_ya_corrio_desde(self):
+        db = BaseDatos(":memory:")
+        for i in range(12):
+            db.registrar_consulta(f"fuente_{i}", "2026-12-16T08:00:05-03:00", "ok", 1, 0)
+        self.assertTrue(db.ya_corrio_desde("2026-12-16"))
+        self.assertFalse(db.ya_corrio_desde("2026-12-18"))
+
+
+class TestFuentesYProgramacion(unittest.TestCase):
+    def test_ultimo_dia_programado(self):
+        from datetime import datetime
+        from licitaciones.__main__ import ultimo_dia_programado
+
+        # Viernes 18/12 a las 09:30 -> 2026-12-18
+        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 18, 9, 30)), "2026-12-18")
+        # Viernes 18/12 a las 07:15 (antes de las 08:00) -> miércoles 2026-12-16
+        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 18, 7, 15)), "2026-12-16")
+        # Martes 08/12 a las 10:00 (recupera lunes 07/12 perdido) -> 2026-12-07
+        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 8, 10, 0)), "2026-12-07")
+        # Sábado 19/12 a las 11:00 -> viernes 2026-12-18
+        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 19, 11, 0)), "2026-12-18")
+
+    def test_aubasa_sin_licitaciones_no_lanza_error(self):
+        from bs4 import BeautifulSoup
+        from licitaciones.fuentes.aubasa import Aubasa
+        from licitaciones.fuentes.base import EstructuraCambiada
+
+        web_mock = MagicMock()
+        web_mock.html.return_value = BeautifulSoup(
+            "<html><head><title>Compras y Contrataciones / AUBASA</title></head>"
+            "<body><div id='Wrapper'><p>No hay licitaciones vigentes</p></div></body></html>",
+            "html.parser",
+        )
+        self.assertEqual(Aubasa(web_mock).recolectar(), [])
+
+        web_rota = MagicMock()
+        web_rota.html.return_value = BeautifulSoup("<html><body>Error 500</body></html>", "html.parser")
+        with self.assertRaises(EstructuraCambiada):
+            Aubasa(web_rota).recolectar()
+
+    def test_vialidad_pba_nuevo_esquema_api(self):
+        from licitaciones.fuentes.vialidad import VialidadPba
+
+        web_mock = MagicMock()
+        web_mock.timeout = (10, 30)
+        resp_tabla = MagicMock()
+        resp_tabla.status_code = 200
+        resp_tabla.json.return_value = [
+            {
+                "id": 999,
+                "anio": 2026,
+                "numero": 12,
+                "nombreTipoLicitacion": "Pública",
+                "descripcion": "Repavimentación Ruta Provincial N° 41 Tramo Lobos - Navarro",
+                "presupuesto": 8500000000.0,
+                "porLotes": False,
+                "fechaApertura": "2099-12-30T00:00:00",
+                "estado": "Licitada",
+                "publicar": True,
+                "estaSuspendida": False,
+                "codigoGdeba": "EX-2026-12345678-GDEBA-DVMIYSPGP",
+                "nombresEntidadesFinancieras": ["Fondos propios"],
+            },
+            {
+                "id": 998,
+                "anio": 2026,
+                "numero": 13,
+                "nombreTipoLicitacion": "Pública",
+                "descripcion": "Obra suspendida",
+                "presupuesto": 1000.0,
+                "fechaApertura": "2099-12-30T00:00:00",
+                "estado": "Suspendida",
+                "publicar": True,
+                "estaSuspendida": True,
+            },
+        ]
+        resp_detalle = MagicMock()
+        resp_detalle.status_code = 200
+        resp_detalle.json.return_value = {
+            "id": 999,
+            "horaApertura": "11:00",
+            "lugarApertura": {"nombre": "Casa Central"},
+            "lugarConsulta": {"nombre": "Web Vialidad"},
+            "plazo": 365,
+            "partidos": [{"nombre": "LOBOS"}, {"nombre": "NAVARRO"}],
+        }
+        web_mock.sesion.get.side_effect = [resp_tabla, resp_detalle]
+
+        lics = VialidadPba(web_mock).recolectar()
+        self.assertEqual(len(lics), 1)
+        self.assertEqual(lics[0].numero, "Licitación Pública N° 12/2026")
+        self.assertEqual(lics[0].codigo_proceso, "EX-2026-12345678-GDEBA-DVMIYSPGP")
+        self.assertIn("11:00 hs", lics[0].apertura)
+        self.assertEqual(lics[0].extra.get("Partidos"), "LOBOS, NAVARRO")
+
 
 if __name__ == "__main__":
     unittest.main()
