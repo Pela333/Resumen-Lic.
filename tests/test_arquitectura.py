@@ -416,16 +416,23 @@ class TestBaseDatosRetrocompatibilidad(unittest.TestCase):
 class TestFuentesYProgramacion(unittest.TestCase):
     def test_ultimo_dia_programado(self):
         from datetime import datetime
-        from licitaciones.__main__ import ultimo_dia_programado
+        from licitaciones.__main__ import main, ultimo_dia_programado
 
         # Viernes 18/12 a las 09:30 -> 2026-12-18
         self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 18, 9, 30)), "2026-12-18")
-        # Viernes 18/12 a las 07:15 (antes de las 08:00) -> miércoles 2026-12-16
-        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 18, 7, 15)), "2026-12-16")
-        # Martes 08/12 a las 10:00 (recupera lunes 07/12 perdido) -> 2026-12-07
-        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 8, 10, 0)), "2026-12-07")
+        # Viernes 18/12 a las 07:15 (antes de las 08:00) -> jueves 2026-12-17
+        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 18, 7, 15)), "2026-12-17")
+        # Martes 22/12 a las 08:05 -> martes 2026-12-22
+        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 22, 8, 5)), "2026-12-22")
+        # Lunes 21/12 a las 07:30 (antes de las 08:00) -> viernes 2026-12-18 (saltea sáb y dom)
+        self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 21, 7, 30)), "2026-12-18")
         # Sábado 19/12 a las 11:00 -> viernes 2026-12-18
         self.assertEqual(ultimo_dia_programado(datetime(2026, 12, 19, 11, 0)), "2026-12-18")
+
+        # En sábado o domingo --si-corresponde nunca ejecuta
+        with patch("licitaciones.__main__.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 12, 19, 10, 0)  # Sábado
+            self.assertEqual(main(["--si-corresponde"]), 0)
 
     def test_aubasa_sin_licitaciones_no_lanza_error(self):
         from bs4 import BeautifulSoup

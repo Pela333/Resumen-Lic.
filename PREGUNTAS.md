@@ -63,7 +63,7 @@ Para cada licitación detectada, el sistema intentará recopilar los siguientes 
 
 ## 5. Frecuencia y Horario de Envío
 
-* **Días de Envío:** Lunes, Miércoles y Viernes.
+* **Días de Envío:** Lunes a Viernes (todos los días hábiles, excepto sábados y domingos).
 * **Horario de Entrega:** 8:00 AM (Hora Oficial de la República Argentina, UTC-3).
 * **Criterio de Novedades:** Control de duplicados por identificador único (ID/Expediente). Se reporta todo lo nuevo publicado desde el último envío exitoso.
 

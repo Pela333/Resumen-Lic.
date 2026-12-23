@@ -8,6 +8,11 @@ zona_horaria = "America/Argentina/Buenos_Aires"
 carpeta_salida = "salida"          # donde se guardan los PDF y HTML generados
 base_de_datos = "datos/licitaciones.db"
 
+[programacion]
+# Días de ejecución automática (0=Lunes, 1=Martes, 2=Miércoles, 3=Jueves, 4=Viernes; excluye 5=Sábado y 6=Domingo)
+dias_semana = [0, 1, 2, 3, 4]
+hora = 8
+
 [fuentes]
 # Fuentes que se consultan en cada corrida (33 colectores activos que cubren 34 portales del catálogo).
 activas = [

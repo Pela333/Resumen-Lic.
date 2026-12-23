@@ -49,10 +49,10 @@ def _configurar_log(carpeta: Path) -> None:
 
 def ultimo_dia_programado(
     ahora: datetime,
-    dias_semana: tuple[int, ...] = (0, 2, 4),
+    dias_semana: tuple[int, ...] = (0, 1, 2, 3, 4),
     hora_programada: int = 8,
 ) -> str:
-    """Devuelve YYYY-MM-DD del último ciclo programado (Lun=0, Mié=2, Vie=4 a las 08:00) ya vencido."""
+    """Devuelve YYYY-MM-DD del último ciclo programado (por defecto Lun=0..Vie=4 a las 08:00) ya vencido."""
     candidato = ahora.date()
     if candidato.weekday() in dias_semana and ahora.hour < hora_programada:
         candidato -= timedelta(days=1)
@@ -209,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sin-enviar", action="store_true",
                         help="Genera el reporte pero no envía el mail ni marca licitaciones como enviadas")
     parser.add_argument("--si-corresponde", action="store_true",
-                        help="Ejecuta solo si el último día programado (Lun/Mié/Vie >=08:00) aún no corrió")
+                        help="Ejecuta solo en días programados (Lun a Vie) si el ciclo del día aún no corrió")
     parser.add_argument("--auditar-historico", nargs="?", const=60, type=int, default=0,
                         help="Audita las últimas N licitaciones enviadas contra el nuevo filtro IA sin modificar la DB")
     args = parser.parse_args(argv)
@@ -222,9 +222,15 @@ def main(argv: list[str] | None = None) -> int:
     ruta_db_real = RAIZ / cfg["general"]["base_de_datos"]
     zona = ZoneInfo(cfg["general"]["zona_horaria"])
     ahora = datetime.now(zona)
+    cfg_prog = cfg.get("programacion", {})
+    dias_prog = tuple(int(d) for d in cfg_prog.get("dias_semana", [0, 1, 2, 3, 4]))
+    hora_prog = int(cfg_prog.get("hora", 8))
 
     if args.si_corresponde and not args.sin_enviar and not args.auditar_historico:
-        objetivo = ultimo_dia_programado(ahora)
+        # Nunca ejecutar automáticamente sábados ni domingos (ni días fuera de dias_semana)
+        if ahora.weekday() not in dias_prog:
+            return 0
+        objetivo = ultimo_dia_programado(ahora, dias_semana=dias_prog, hora_programada=hora_prog)
         if ruta_db_real.exists() and BaseDatos(ruta_db_real).ya_corrio_desde(objetivo):
             return 0
 
@@ -241,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.si_corresponde:
             log.info(
                 "Disparo automático activado: ciclo pendiente desde %s. Verificando conexión de red...",
-                ultimo_dia_programado(ahora),
+                ultimo_dia_programado(ahora, dias_semana=dias_prog, hora_programada=hora_prog),
             )
             if not _esperar_red(max_espera=60):
                 log.warning("Sin conexión a Internet tras esperar 60s; se reintentará en el próximo chequeo.")
